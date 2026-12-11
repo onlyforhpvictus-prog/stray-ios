@@ -12,3 +12,18 @@ workflows:
           ./scripts/compile_shims.sh build/shims
     artifacts:
       - build/shims/*.dylib
+
+  stray-ios-workshop:
+    name: Stray iOS conversion workshop (SSH)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: latest
+    scripts:
+      - name: Keep the machine alive for the SSH session
+        script: |
+          echo "Build dir: $CM_BUILD_DIR"
+          echo "Workshop started at $(date)"
+          while true; do sleep 60; done
+    artifacts:
+      - build-workshop/**/*.ipa
