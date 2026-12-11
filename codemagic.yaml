@@ -1,0 +1,14 @@
+workflows:
+  stray-ios-shims:
+    name: Stray iOS shims
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Compile compatibility shims
+        script: |
+          chmod +x scripts/compile_shims.sh
+          ./scripts/compile_shims.sh build/shims
+    artifacts:
+      - build/shims/*.dylib
