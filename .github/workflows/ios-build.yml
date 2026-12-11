@@ -20,7 +20,7 @@ on:
 jobs:
   build-shims:
     name: Build & Verify iOS Dynamic Library Shims
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
