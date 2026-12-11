@@ -1,0 +1,102 @@
+name: Convert Stray to unsigned IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      game_bundle_url:
+        description: "Direct URL to a zip/tar of your own Stray.app (never commit game files)"
+        required: true
+      bundle_id:
+        description: "iOS bundle identifier"
+        required: false
+        default: "com.subq.strayios"
+
+jobs:
+  convert:
+    runs-on: macos-14
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Download game bundle
+        env:
+          URL: ${{ inputs.game_bundle_url }}
+        run: |
+          mkdir -p game
+          curl -fL --retry 3 -o game/bundle "$URL"
+          case "$URL" in
+            *.zip) unzip -q game/bundle -d game ;;
+            *.tar.gz|*.tgz) tar -xzf game/bundle -C game ;;
+            *.tar.xz) tar -xJf game/bundle -C game ;;
+            *) tar -xf game/bundle -C game ;;
+          esac
+          find game -maxdepth 4 -name 'Stray.app' -type d -print
+
+      - name: Locate Stray.app
+        id: app
+        run: |
+          APP=$(find game -maxdepth 5 -name 'Stray.app' -type d | head -1)
+          test -n "$APP" || { echo "Stray.app not found in the bundle"; exit 1; }
+          echo "path=$APP" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install repak
+        run: python -m pip install repak
+
+      - name: Extract ICU
+        run: |
+          PAK=$(find "${{ steps.app.outputs.path }}/Contents/UE4/Hk_project/Content/Paks" \
+                -maxdepth 1 -name 'pakchunk0-MacNoEditor.pak' | head -1)
+          test -n "$PAK" || { echo "pakchunk0-MacNoEditor.pak not found"; exit 1; }
+          python scripts/extract_icu.py "$PAK" build/icu
+
+      - name: Compile shims
+        run: |
+          chmod +x scripts/compile_shims.sh
+          ./scripts/compile_shims.sh build/shims
+
+      - name: Stage shim directory
+        run: |
+          cp configs/Info-ios.plist.template build/shims/Info-ios.plist
+          cp configs/profile_template.plist build/shims/entitlements.plist
+          mkdir -p build/shims/overrides build/shims/replace
+          ls -la build/shims
+
+      - name: Convert (unsigned)
+        run: |
+          python scripts/convert_app.py \
+            --unsigned \
+            --shim-dir build/shims \
+            --working-dir "Contents/UE4/Hk_project/Binaries/Mac" \
+            --redirect "Internationalization=Documents/stray/StrayICU" \
+            "${{ steps.app.outputs.path }}" out/Stray.app "${{ inputs.bundle_id }}"
+
+      - name: Package IPA
+        run: |
+          mkdir -p out/Payload
+          cp -R out/Stray.app out/Payload/
+          cd out && zip -qry Stray-unsigned.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Stray-unsigned-ipa
+          path: out/Stray-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload ICU
+        uses: actions/upload-artifact@v4
+        with:
+          name: StrayICU
+          path: build/icu/StrayICU
+          if-no-files-found: error
+          retention-days: 7
